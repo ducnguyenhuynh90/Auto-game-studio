@@ -56,5 +56,23 @@
   "react_native": "SHIPPING APP (D-033): mobile/ = React Native (Expo 58, RN 0.88), native drawing, no WebView, running the game's own code (src/boot.ts) with Skia (UI) and expo-gl (3D). Capacitor archived in archive/capacitor/. CI native.yml: test APK (android-latest), Play AAB, bot on Android emulator (android-test-latest), iOS simulator build.",
   "web_link": "https://ducnguyenhuynh90.github.io/Auto-game-studio/ (GitHub Pages, deployed by pages.yml on every push to ccr-833d8974-lkhlcm, the repository default branch)",
   "store_pack": "store/listing.md (copy + file list). Regenerate: npm run build; npx vite preview --port 4173 & ; npx vite-node tools/store-save.ts; node tools/store-shots.mjs; node tools/store-trailer.mjs && node tools/store-audio.mjs; node tools/store-copy-check.mjs",
-  "android_test_apk": "https://github.com/ducnguyenhuynh90/Auto-game-studio/releases/download/android-latest/mam-village.apk (React Native app since D-033; same id + test key as before)"
+  "android_test_apk": "https://github.com/ducnguyenhuynh90/Auto-game-studio/releases/download/android-latest/mam-village.apk (React Native app since D-033; same id + test key as before)",
+  "play_store": {
+    "updated": "2026-11-03",
+    "app": "com.mamvillage.app (Play Console app 4974619810357148754)",
+    "status": "Production 1.0.0 (178 countries/regions) submitted for Google review 2026-11-03 (quick checks run first, review typically up to 7 days). Internal testing also live (mam-village-internal).",
+    "done": [
+      "AAB built and uploaded",
+      "App content declarations (10) done",
+      "Store listing, icon, feature graphic, 7 screenshots, category, contact email",
+      "Internal testers list mam-village-internal"
+    ],
+    "todo": [
+      "Wait for Google review result (Play Console email + Publishing overview)",
+      "Install via internal test link on an Android phone and play",
+      "vi-VN store listing + release notes",
+      "Backup ~/.mam-keys/mamvillage-upload.jks",
+      "No 12-tester closed test was required on this account (checked in Console)"
+    ]
+  }
 }
