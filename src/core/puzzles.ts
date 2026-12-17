@@ -2,7 +2,7 @@
 // hand-made puzzles, and each cleared level lets one more staff level be trained in that section.
 // Each section has a 100-level track; levels ship in batches (the first 5 are built).
 // Pure rules + level data, all checked for solvability in tests.
-import { saucePrice, tierFor, type SeaId } from './data';
+import { SPECIES_BY_ID, saucePrice, tierFor, type SeaId } from './data';
 import type { GameState } from './state';
 import { makeRng } from './rng';
 
@@ -66,155 +66,192 @@ export interface FishingLevel {
   /** The fish in the water at the start; x in 0..390 screen space, depth 0 near … 1 far. */
   fish: { species: string; x: number; depth: number; dir: 1 | -1 }[];
   goal: { kind: 'chain'; n: number } | { kind: 'catch'; species: string } | { kind: 'links'; n: number };
+  /** Third-star objective (a thinking one: the second star is for fresh catches). */
+  bonus?: { kind: 'spare'; n: number } | { kind: 'also'; species: string } | { kind: 'nobreak' };
+  /** Jellyfish drifting back and forth across the casting lane: a bait landing on one is stung. */
+  jellies?: { depth: number; x: number; span: number; speed: number }[];
+  /** A new rule this level introduces: shown as a card before the first cast. */
+  teaches?: 'chain' | 'deep' | 'closest' | 'links' | 'jelly' | 'greedy';
 }
+
+const f = (species: string, depth: number, x: number, dir: 1 | -1 = 1) => ({ species, depth, x, dir });
 
 export const FISHING_LEVELS: FishingLevel[] = [
   {
     title: 'First Link',
-    hint: 'Catch a small fish, then the hungry one that comes up.',
+    hint: 'Catch a small fish (1) first. The level-2 fish gets hungry and comes to you.',
     sea: 'lagoon',
     casts: 3,
     line: 0,
-    fish: [
-      { species: 'anchovy', x: 120, depth: 0.25, dir: 1 },
-      { species: 'sardine', x: 280, depth: 0.42, dir: -1 },
-      { species: 'scad', x: 60, depth: 0.55, dir: 1 },
-    ],
+    teaches: 'chain',
+    fish: [f('anchovy', 0.25, 120), f('sardine', 0.42, 280, -1), f('scad', 0.55, 60)],
     goal: { kind: 'chain', n: 2 },
+    bonus: { kind: 'spare', n: 1 },
   },
   {
     title: 'Too Deep to Reach',
-    hint: 'The Mackerel is beyond your line. Make it hungry.',
+    hint: 'The Mackerel swims deeper than your line. Make it hungry and it rises.',
     sea: 'lagoon',
     casts: 4,
     line: 0,
-    fish: [
-      { species: 'anchovy', x: 200, depth: 0.22, dir: -1 },
-      { species: 'crab', x: 90, depth: 0.15, dir: 1 },
-      { species: 'scad', x: 300, depth: 0.58, dir: -1 },
-      { species: 'mackerel', x: 150, depth: 0.85, dir: 1 },
-    ],
+    teaches: 'deep',
+    fish: [f('anchovy', 0.22, 200, -1), f('crab', 0.15, 90), f('scad', 0.58, 300, -1), f('mackerel', 0.88, 150)],
     goal: { kind: 'catch', species: 'mackerel' },
+    bonus: { kind: 'spare', n: 2 },
   },
   {
-    title: 'Three in a Row',
-    hint: 'Small, bigger, biggest. Any wrong catch breaks the chain.',
-    sea: 'lagoon',
-    casts: 4,
+    title: 'Closest Calls',
+    hint: 'Two Anchovies, two different futures. The fish closest in depth is the one that wakes.',
+    sea: 'reef',
+    casts: 3,
     line: 0,
-    fish: [
-      { species: 'sardine', x: 250, depth: 0.4, dir: -1 },
-      { species: 'crab', x: 140, depth: 0.15, dir: 1 },
-      { species: 'scad', x: 60, depth: 0.5, dir: 1 },
-      { species: 'mackerel', x: 330, depth: 0.85, dir: -1 },
-    ],
+    teaches: 'closest',
+    fish: [f('anchovy', 0.25, 90), f('anchovy', 0.56, 300, -1), f('squid', 0.45, 200), f('scad', 0.63, 60, -1), f('mackerel', 0.3, 330, -1), f('snapper', 0.85, 160)],
     goal: { kind: 'chain', n: 3 },
+    bonus: { kind: 'also', species: 'snapper' },
   },
   {
     title: 'Two Chains',
-    hint: 'Earn 3 chain links. One chain is not enough: start a second.',
+    hint: 'Earn 3 links. After a chain reaches the top, start a second one.',
     sea: 'lagoon',
     casts: 5,
     line: 0,
-    fish: [
-      { species: 'anchovy', x: 100, depth: 0.25, dir: 1 },
-      { species: 'anchovy', x: 300, depth: 0.3, dir: -1 },
-      { species: 'sardine', x: 200, depth: 0.42, dir: 1 },
-      { species: 'scad', x: 40, depth: 0.55, dir: 1 },
-    ],
+    teaches: 'links',
+    fish: [f('anchovy', 0.2, 100), f('sardine', 0.45, 300, -1), f('scad', 0.35, 200), f('scad', 0.62, 40), f('mackerel', 0.9, 260, -1)],
     goal: { kind: 'links', n: 3 },
+    bonus: { kind: 'nobreak' },
   },
   {
     title: 'Not One Wasted Cast',
-    hint: 'Three casts, three links. Every cast must count.',
+    hint: 'Three casts, a chain of three. Which small fish calls the right Scad?',
     sea: 'lagoon',
     casts: 3,
     line: 0,
-    fish: [
-      { species: 'crab', x: 200, depth: 0.15, dir: 1 },
-      { species: 'sardine', x: 90, depth: 0.42, dir: 1 },
-      { species: 'scad', x: 300, depth: 0.55, dir: -1 },
-      { species: 'mackerel', x: 180, depth: 0.88, dir: -1 },
-    ],
+    fish: [f('crab', 0.15, 200), f('sardine', 0.5, 90), f('scad', 0.3, 300, -1), f('scad', 0.6, 180, -1), f('mackerel', 0.88, 120)],
     goal: { kind: 'chain', n: 3 },
+    bonus: { kind: 'also', species: 'crab' },
   },
   {
-    title: 'The Reef Ladder',
-    hint: 'Four steps on the reef: small, squid, snapper, then the Giant Trevally.',
-    sea: 'reef',
-    casts: 5,
-    line: 1,
-    fish: [
-      { species: 'anchovy', x: 140, depth: 0.25, dir: 1 },
-      { species: 'squid', x: 280, depth: 0.5, dir: -1 },
-      { species: 'snapper', x: 60, depth: 0.68, dir: 1 },
-      { species: 'trevally', x: 320, depth: 0.95, dir: -1 },
-    ],
-    goal: { kind: 'chain', n: 4 },
+    title: 'Jelly Lane',
+    hint: 'Jellyfish drift across your lane. Wait until the way is clear, then cast.',
+    sea: 'lagoon',
+    casts: 4,
+    line: 0,
+    teaches: 'jelly',
+    fish: [f('anchovy', 0.3, 80), f('scad', 0.55, 300, -1), f('mackerel', 0.9, 200)],
+    jellies: [{ depth: 0.3, x: 195, span: 120, speed: 45 }],
+    goal: { kind: 'chain', n: 3 },
+    bonus: { kind: 'spare', n: 1 },
+  },
+  {
+    title: 'Greedy Gulp',
+    hint: 'A hungry fish grabs any bait cast near its depth. Plan which fish you wake.',
+    sea: 'lagoon',
+    casts: 4,
+    line: 0,
+    teaches: 'greedy',
+    fish: [f('sardine', 0.3, 120), f('anchovy', 0.6, 260, -1), f('scad', 0.45, 60), f('scad', 0.66, 320, -1), f('mackerel', 0.88, 200)],
+    goal: { kind: 'links', n: 2 },
+    bonus: { kind: 'nobreak' },
   },
   {
     title: 'Muddy Roots',
-    hint: "Chú Tư's delta: a prawn calls a catfish, a catfish calls the snakehead.",
+    hint: "Chú Tư's delta: prawns call catfish, catfish call the snakehead. Mind the jelly.",
     sea: 'delta',
-    casts: 3,
+    casts: 4,
     line: 0,
-    fish: [
-      { species: 'mudskipper', x: 250, depth: 0.1, dir: -1 },
-      { species: 'prawn', x: 120, depth: 0.3, dir: 1 },
-      { species: 'catfish', x: 300, depth: 0.35, dir: -1 },
-      { species: 'snakehead', x: 80, depth: 0.65, dir: 1 },
-    ],
-    goal: { kind: 'chain', n: 3 },
+    fish: [f('mudskipper', 0.1, 250, -1), f('prawn', 0.5, 120), f('catfish', 0.25, 300, -1), f('catfish', 0.62, 60), f('snakehead', 0.92, 180)],
+    jellies: [{ depth: 0.5, x: 195, span: 140, speed: 55 }],
+    goal: { kind: 'catch', species: 'snakehead' },
+    bonus: { kind: 'also', species: 'mudskipper' },
   },
   {
     title: 'Barracuda Bait',
-    hint: 'The barracuda hunts too deep for a Hemp line. Feed the bay from the bottom up.',
+    hint: 'The Mackerel is a decoy. Only a fish risen from the deep calls the Barracuda up.',
     sea: 'bay',
     casts: 4,
     line: 0,
-    fish: [
-      { species: 'anchovy', x: 200, depth: 0.25, dir: 1 },
-      { species: 'cuttlefish', x: 90, depth: 0.5, dir: 1 },
-      { species: 'lobster', x: 310, depth: 0.85, dir: -1 },
-      { species: 'barracuda', x: 160, depth: 0.72, dir: -1 },
-    ],
+    fish: [f('anchovy', 0.25, 200), f('anchovy', 0.66, 80), f('cuttlefish', 0.45, 300, -1), f('lobster', 0.85, 140), f('mackerel', 0.3, 330, -1), f('barracuda', 0.78, 60)],
     goal: { kind: 'catch', species: 'barracuda' },
+    bonus: { kind: 'spare', n: 1 },
   },
   {
     title: 'Links Galore',
-    hint: 'Earn 4 chain links. Plan two chains, or one very long one.',
+    hint: 'Earn 4 links. Two chains of three, or one very long one?',
     sea: 'reef',
     casts: 6,
     line: 1,
-    fish: [
-      { species: 'anchovy', x: 90, depth: 0.25, dir: 1 },
-      { species: 'anchovy', x: 300, depth: 0.28, dir: -1 },
-      { species: 'scad', x: 200, depth: 0.55, dir: 1 },
-      { species: 'squid', x: 40, depth: 0.5, dir: 1 },
-      { species: 'mackerel', x: 340, depth: 0.8, dir: -1 },
-    ],
+    fish: [f('anchovy', 0.25, 90), f('anchovy', 0.4, 300, -1), f('scad', 0.55, 200), f('squid', 0.3, 40), f('mackerel', 0.8, 340, -1), f('trevally', 0.95, 150)],
+    jellies: [{ depth: 0.55, x: 195, span: 110, speed: 50 }],
     goal: { kind: 'links', n: 4 },
+    bonus: { kind: 'nobreak' },
   },
   {
     title: 'Master of the Chain',
-    hint: 'Four casts, four links, all the way to the Giant Trevally. No mistakes.',
+    hint: 'Four casts, four links, all the way to the Giant Trevally. One wrong wake ends it.',
     sea: 'reef',
     casts: 4,
     line: 1,
-    fish: [
-      { species: 'anchovy', x: 260, depth: 0.25, dir: -1 },
-      { species: 'squid', x: 100, depth: 0.5, dir: 1 },
-      { species: 'grouper', x: 330, depth: 0.85, dir: -1 },
-      { species: 'trevally', x: 60, depth: 0.95, dir: 1 },
+    fish: [f('anchovy', 0.25, 260, -1), f('anchovy', 0.6, 60), f('squid', 0.5, 100), f('scad', 0.75, 300, -1), f('snapper', 0.45, 200), f('grouper', 0.9, 330, -1), f('trevally', 0.97, 60)],
+    goal: { kind: 'chain', n: 4 },
+    bonus: { kind: 'nobreak' },
+  },
+  {
+    title: 'Jelly Garden',
+    hint: 'Three jellyfish, three depths. Time every cast.',
+    sea: 'bay',
+    casts: 5,
+    line: 0,
+    fish: [f('anchovy', 0.25, 120), f('cuttlefish', 0.5, 300, -1), f('mackerel', 0.68, 60), f('anchovy', 0.6, 200, -1)],
+    jellies: [
+      { depth: 0.25, x: 195, span: 150, speed: 60 },
+      { depth: 0.48, x: 160, span: 120, speed: 40 },
+      { depth: 0.66, x: 230, span: 130, speed: 70 },
+    ],
+    goal: { kind: 'links', n: 2 },
+    bonus: { kind: 'spare', n: 2 },
+  },
+  {
+    title: 'The Long Way Round',
+    hint: 'The Grouper you want hides behind a Snapper. Wake a fish that is closer to it.',
+    sea: 'reef',
+    casts: 4,
+    line: 0,
+    fish: [f('anchovy', 0.2, 100), f('anchovy', 0.62, 300, -1), f('squid', 0.4, 200), f('scad', 0.7, 60), f('snapper', 0.35, 330, -1), f('grouper', 0.95, 160)],
+    goal: { kind: 'catch', species: 'grouper' },
+    bonus: { kind: 'also', species: 'squid' },
+  },
+  {
+    title: 'Mangrove Maze',
+    hint: 'Three Catfish, one Snakehead. Earn 3 links without wasting the big one.',
+    sea: 'delta',
+    casts: 6,
+    line: 0,
+    fish: [f('crab', 0.12, 80), f('mudskipper', 0.08, 300, -1), f('prawn', 0.45, 200), f('catfish', 0.2, 40), f('catfish', 0.5, 330, -1), f('catfish', 0.66, 150), f('snakehead', 0.9, 250, -1)],
+    jellies: [{ depth: 0.2, x: 195, span: 130, speed: 50 }],
+    goal: { kind: 'links', n: 3 },
+    bonus: { kind: 'nobreak' },
+  },
+  {
+    title: "Dragon's Ladder",
+    hint: 'Four levels up to the Dragon Carp. Every fish you wake must be the right one.',
+    sea: 'bay',
+    casts: 5,
+    line: 0,
+    fish: [f('anchovy', 0.22, 300, -1), f('anchovy', 0.6, 90), f('cuttlefish', 0.4, 200), f('lobster', 0.9, 60), f('mackerel', 0.3, 330, -1), f('barracuda', 0.85, 150), f('carp', 0.98, 240, -1)],
+    jellies: [
+      { depth: 0.4, x: 195, span: 120, speed: 55 },
+      { depth: 0.6, x: 195, span: 150, speed: 45 },
     ],
     goal: { kind: 'chain', n: 4 },
+    bonus: { kind: 'spare', n: 1 },
   },
 ];
 
 export function fishingGoalText(l: FishingLevel): string {
   if (l.goal.kind === 'chain') return `Make a food chain ×${l.goal.n}`;
   if (l.goal.kind === 'links') return `Earn ${l.goal.n} chain links`;
-  return `Catch a ${l.goal.species[0].toUpperCase()}${l.goal.species.slice(1)}`;
+  return `Catch the ${SPECIES_BY_ID[l.goal.species].name}`;
 }
 
 export function fishingGoalMet(l: FishingLevel, r: { bestChain: number; links: number; caught: string[] }): boolean {
@@ -223,10 +260,10 @@ export function fishingGoalMet(l: FishingLevel, r: { bestChain: number; links: n
   return r.caught.includes(l.goal.species);
 }
 
-/** Fishing stars: clear = 1, +1 if every catch was fresh (★★+), +1 if every catch was perfect. */
-export function fishingStars(met: boolean, freshness: number[]): number {
+/** Fishing stars: clear = 1, +1 if every catch was fresh (★★+), +1 for the level's bonus objective. */
+export function fishingStars(met: boolean, freshness: number[], bonus: boolean): number {
   if (!met) return 0;
-  return 1 + (freshness.every((f) => f >= 0.5) ? 1 : 0) + (freshness.every((f) => f >= 0.8) ? 1 : 0);
+  return 1 + (freshness.every((x) => x >= 0.5) ? 1 : 0) + (bonus ? 1 : 0);
 }
 
 // ---------- Salt field puzzles (rotate channels so sea water reaches every pan) ----------

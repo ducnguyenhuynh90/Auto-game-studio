@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const base = process.argv[2] ?? 'http://localhost:4173/';
 const shots = process.argv[3] ?? 'playtest-output';
-const b = await chromium.launch();
+const b = await chromium.launch({ args: ['--mute-audio'] });
 const fail = [];
 const cases = [
   { goal: 'gear1', coins: 1000, expect: 'market' },

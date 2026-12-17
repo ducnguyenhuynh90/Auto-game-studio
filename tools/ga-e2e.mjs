@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const base = process.argv[2] ?? 'http://localhost:4175/';
 const fail = [];
-const b = await chromium.launch();
+const b = await chromium.launch({ args: ['--mute-audio'] });
 const run = async (answer) => {
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
   let scriptLoads = 0;

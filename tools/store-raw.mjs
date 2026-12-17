@@ -8,7 +8,7 @@ const base = process.argv[2] ?? 'http://localhost:4181/';
 const out = process.argv[3] ?? 'store/raw';
 mkdirSync(out, { recursive: true });
 const save = readFileSync('store/demo-save.json', 'utf8');
-const b = await chromium.launch();
+const b = await chromium.launch({ args: ['--mute-audio'] });
 const fail = [];
 
 /** A fresh page with the demo save (optionally changed first). */

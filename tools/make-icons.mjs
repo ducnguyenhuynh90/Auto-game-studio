@@ -12,7 +12,7 @@ const server = await createServer({ server: { port: 5199, strictPort: false }, l
 await server.listen();
 const url = `http://localhost:${server.config.server.port}/tools/icon/icon.html`;
 
-const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const b = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage();
 p.on('pageerror', (e) => console.log('page error:', e.message));
 await p.goto(url);

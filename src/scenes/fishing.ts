@@ -9,6 +9,10 @@ import { goalPair, progressLabel } from '../core/goals';
 import { SCENES, pendingScene } from '../core/story';
 import { FETCH_CHANCE, FIND_CHANCE, MAX_FETCH_PER_TRIP, dogAboard, dogFetch, dogFind } from '../core/dog';
 import { FISHING_LEVELS, completeLevel, fishingGoalMet, fishingGoalText, fishingStars, levelOpen, type FishingLevel } from '../core/puzzles';
+import { STEAL_DEPTH, bonusMet, bonusText, pickRiser, riseDepth, solve, type PuzzleRun } from '../core/fishpuzzle';
+import { FISHING_RULES_SHORT, HOW_TO, NEW_RULE } from '../core/puzzlehelp';
+import { showHelp } from './info';
+import { MISSION_BARKS, MISSION_FETCH_CHANCE, RUA_CALM_ZONE, RUA_GUIDE_DIFFICULTY, fetchable, helperLines, missionHelp, ruaAboard, summonable, type MissionHelp } from '../core/helpers';
 import { StoryOverlay } from './story';
 import { bragHeadline } from '../core/social';
 import { brag } from './friends';
@@ -35,6 +39,21 @@ interface Shadow extends ShadowSpec {
   hungry?: boolean;
   /** Mực already barked at this one. */
   barked?: boolean;
+  /** Puzzle mode: this fish's index in the level (for the Hint). */
+  pi?: number;
+  /** Rùa guided this fish up for your mission: within reach, and it fights less. */
+  guided?: boolean;
+}
+
+/** A drifting jellyfish (puzzles): patrols x ± span at a fixed depth. */
+interface Jelly {
+  x: number;
+  y: number;
+  x0: number;
+  span: number;
+  speed: number;
+  dir: 1 | -1;
+  stingT: number;
 }
 
 /** Food-chain level colours (1 small … 4 apex), shared by the shadow chips and the ladder. */
@@ -97,7 +116,27 @@ export class FishingScene implements Scene {
   private dogFindAt = -1;
   /** A fetch waits for the catch card to close, so the two moments don't pile up. */
   private dogNote: { title: string; detail: string } | null = null;
-  puzzleResult: { met: boolean; stars: number; coins: number } | null = null;
+  puzzleResult: { met: boolean; stars: number; coins: number; bonus: boolean } | null = null;
+  /** Puzzle: the level card is up (before the first cast, or reopened with ?). */
+  brief = false;
+  briefT = 0;
+  jellies: Jelly[] = [];
+  /** Chains broken while a hungry fish waited (the "never break a chain" bonus). */
+  tripBreaks = 0;
+  /** Puzzle hint: the fish to catch next (seconds left on the highlight). */
+  hintFish: Shadow | null = null;
+  hintFishT = 0;
+  hintNote = '';
+  /** Mực & Rùa on the current mission (core/helpers.ts). */
+  private mHelp: MissionHelp | null = null;
+  private missionBarks = 0;
+  private dogSummoned = false;
+  private ruaUsed = false;
+  /** Rùa swimming out to a fish (0..1 of the trip there). */
+  private ruaGuide: { sh: Shadow; t: number } | null = null;
+  barkText = 'Gâu! Rare fish!';
+  /** How deep the last cast landed (0..1), for the hungry fish's grab. */
+  private castDepth = 0;
 
   constructor(
     private game: Game,
@@ -118,11 +157,16 @@ export class FishingScene implements Scene {
         sh.y = depthToY(f.depth);
         sh.dir = f.dir;
         sh.locked = f.depth > this.reach + 0.02;
+        sh.pi = this.shadows.length - 1;
+        sh.speed *= 0.8; // a touch calmer than the open sea: this is the thinking part
       }
+      for (const j of this.puzzle.jellies ?? []) this.jellies.push({ x: j.x, y: depthToY(j.depth), x0: j.x, span: j.span, speed: j.speed, dir: 1, stingT: 0 });
+      this.brief = true;
       analytics.track('puzzle_trip_start', { level: puzzleIndex! + 1 });
       return;
     }
     for (let i = 0; i < 5; i++) this.spawnShadow(true);
+    this.mHelp = missionHelp(s, sea);
     analytics.track('trip_start', { sea, trip: s.stats.trips + 1 });
     if (s.stats.trips === 1) analytics.funnelStep('second_trip_start');
     if (s.stats.trips === 2) analytics.funnelStep('third_trip_start');
@@ -193,20 +237,21 @@ export class FishingScene implements Scene {
     return this.shadows.find((sh) => sh.hungry && sh.state !== 'flee') ?? null;
   }
 
-  /** A level-L fish was landed: the nearest level-L+1 fish gets hungry and swims up within reach. */
-  private wakeHungry(level: number): void {
+  /** A level-L fish was landed at `depth`: the level-L+1 fish closest in depth gets hungry and swims up within reach. */
+  private wakeHungry(level: number, depth: number): void {
     if (level >= topLevel(this.sea)) return;
     const next = level + 1;
-    const swimming = this.shadows.filter((sh) => sh.state === 'swim' && !sh.hungry && foodLevel(sh.species) === next);
-    let h: Shadow | null = swimming.sort((a, b) => Math.abs(a.x - W / 2) - Math.abs(b.x - W / 2))[0] ?? null;
+    const swimming = this.shadows.filter((sh) => sh.state === 'swim');
+    let h: Shadow | null = pickRiser(swimming, level, depth, topLevel(this.sea), (sh) => (this.puzzle ? sh.pi ?? 0 : Math.abs(sh.x - W / 2)));
     if (!h) {
+      if (this.puzzle) return; // a puzzle's school is fixed: nobody new swims in
       const id = rollHungry(this.game.rng, this.sea, level, this.game.state.upgrades.bait);
       if (!id) return;
       h = this.spawnShadow(false, id);
     }
     h.hungry = true;
     // Rise to just inside the line's reach (deep fish come up to eat; shallow ones stay put).
-    h.depth = Math.max(0.2, Math.min(h.depth, this.reach - 0.1));
+    h.depth = riseDepth(h.depth, this.reach);
     h.locked = false;
     h.speed = Math.max(h.speed, 40);
     analytics.track('hungry', { species: h.species, level: next, sea: this.sea, chain: this.chain });
@@ -218,6 +263,7 @@ export class FishingScene implements Scene {
   private breakChain(): void {
     const h = this.hungryFish;
     if (h) {
+      this.tripBreaks++;
       h.hungry = false;
       h.state = 'flee';
       h.dir = h.x < W / 2 ? -1 : 1;
@@ -229,6 +275,7 @@ export class FishingScene implements Scene {
 
   // ---------- Input ----------
   down(_x: number, _y: number): void {
+    if (this.brief) return;
     this.holding = true;
     if (this.phase === 'aim') {
       this.phase = 'charging';
@@ -243,6 +290,7 @@ export class FishingScene implements Scene {
   }
 
   up(_x: number, _y: number): void {
+    if (this.brief) return;
     this.holding = false;
     if (this.phase === 'charging') this.cast();
   }
@@ -264,6 +312,8 @@ export class FishingScene implements Scene {
       return;
     }
     this.phase = 'flying';
+    this.castDepth = distance;
+    this.hintFish = null;
     this.bobber = { x: W / 2, y: depthToY(distance), t: 0, dip: 0 };
     sfx.cast();
   }
@@ -275,9 +325,19 @@ export class FishingScene implements Scene {
     const R = 95;
     let best: Shadow | null = null;
     let bestD = Infinity;
-    // A hungry fish rushes the bait from farther away and bites almost at once.
+    // Puzzle jellyfish: a bait that lands on one is stung (the cast is lost, the chain breaks).
+    const jelly = this.jellyAt(this.bobber.x, this.bobber.y);
+    if (jelly) {
+      jelly.stingT = 1;
+      this.game.shake = 0.3;
+      vibrate([20, 30, 20]);
+      analytics.track('puzzle_sting', { level: (this.puzzleIndex ?? -1) + 1 });
+      this.lose('Stung by a jellyfish!', 'stung');
+      return;
+    }
+    // A hungry fish grabs any bait landing near its depth and bites almost at once.
     const h = this.hungryFish;
-    if (h && h.state === 'swim' && Math.hypot((h.x - this.bobber.x) * 0.6, h.y - this.bobber.y) < 150) {
+    if (h && h.state === 'swim' && Math.abs(this.castDepth - h.depth) < STEAL_DEPTH) {
       this.phase = 'waiting';
       this.nibbles = 2;
       this.target = h;
@@ -321,8 +381,9 @@ export class FishingScene implements Scene {
     this.phase = 'reel';
     this.target.state = 'hooked';
     const up = this.game.state.upgrades;
-    const difficulty = sp.difficulty * (this.target.hungry ? HUNGRY_DIFFICULTY : 1);
-    this.reel = new Reel({ difficulty, rodLevel: up.rod, hookLevel: up.hook, assist: this.tutorial, zoneMult: this.effects.has('pearl') ? 1.5 : 1, rarity: sp.rarity }, this.game.rng);
+    const difficulty = sp.difficulty * (this.target.hungry ? HUNGRY_DIFFICULTY : 1) * (this.target.guided ? RUA_GUIDE_DIFFICULTY : 1);
+    const calm = !this.puzzle && this.mHelp?.fresh && ruaAboard(this.game.state) ? RUA_CALM_ZONE : 1;
+    this.reel = new Reel({ difficulty, rodLevel: up.rod, hookLevel: up.hook, assist: this.tutorial, zoneMult: (this.effects.has('pearl') ? 1.5 : 1) * calm, rarity: sp.rarity }, this.game.rng);
     this.hintT = 0;
     sfx.splash();
     vibrate(40);
@@ -388,12 +449,14 @@ export class FishingScene implements Scene {
     }
     this.bestTripChain = Math.max(this.bestTripChain, this.chain);
     // Mực sometimes dives in after your fish and comes back with a little one of his own
-    if (!this.puzzle && dogAboard(s) && !sp.treasure && !sp.crate && this.dogFetches < MAX_FETCH_PER_TRIP && this.game.rng() < FETCH_CHANCE) {
-      const extra = dogFetch(s, this.sea, this.game.rng);
+    const want = this.mHelp?.species && fetchable(this.mHelp.species, this.sea) ? this.mHelp.species : null;
+    if (!this.puzzle && dogAboard(s) && !sp.treasure && !sp.crate && this.dogFetches < MAX_FETCH_PER_TRIP && this.game.rng() < (want ? MISSION_FETCH_CHANCE : FETCH_CHANCE)) {
+      const extra = dogFetch(s, this.sea, this.game.rng, want);
       if (extra) {
         this.dogFetches++;
         this.tripCatches.push(extra);
-        this.dogNote = { title: 'Splash! Mực dives in', detail: `He brings back a ${SPECIES_BY_ID[extra.species].name} (${extra.size} cm) for the bucket` };
+        const forMission = extra.species === want;
+        this.dogNote = { title: forMission ? 'Mực dives in for your mission!' : 'Splash! Mực dives in', detail: `He brings back a ${SPECIES_BY_ID[extra.species].name} (${extra.size} cm)${forMission ? ': it counts for the mission' : ' for the bucket'}` };
         analytics.track('dog_fetch', { species: extra.species, sea: this.sea });
       }
     }
@@ -412,7 +475,8 @@ export class FishingScene implements Scene {
     if (res.isNew) analytics.track('dex_new', { species: sp.id, total: Object.keys(s.dex).length });
     this.game.commit();
     if (!this.puzzle) this.spawnShadow();
-    if (lvl) this.wakeHungry(lvl);
+    if (lvl) this.wakeHungry(lvl, sh.depth);
+    if (!this.puzzle) this.mHelp = missionHelp(s, this.sea);
   }
 
   private closeCard(): void {
@@ -441,7 +505,7 @@ export class FishingScene implements Scene {
   }
 
   private nextCast(): void {
-    if (this.castsLeft <= 0) this.endTrip();
+    if (this.castsLeft <= 0 || (this.puzzle && this.puzzleGoalMet())) this.endTrip();
     else this.phase = 'aim';
   }
 
@@ -450,11 +514,12 @@ export class FishingScene implements Scene {
     if (this.puzzle) {
       // puzzle trips don't count as fishing trips (no jar aging, no trip stats)
       const fish = this.tripCatches.filter((f) => !SPECIES_BY_ID[f.species].treasure && !SPECIES_BY_ID[f.species].crate);
-      const met = fishingGoalMet(this.puzzle, { bestChain: this.bestTripChain, links: this.tripLinks, caught: this.tripCatches.map((f) => f.species) });
-      const st = fishingStars(met, fish.map((f) => f.freshness));
+      const met = this.puzzleGoalMet();
+      const bonus = met && bonusMet(this.puzzle, { casts: this.castsLeft, breaks: this.tripBreaks, caught: this.tripCatches.map((f) => f.species) });
+      const st = fishingStars(met, fish.map((f) => f.freshness), bonus);
       const r = completeLevel(s, 'fishing', this.puzzleIndex!, st);
-      this.puzzleResult = { met, stars: st, coins: r.coins };
-      analytics.track('puzzle_end', { section: 'fishing', level: this.puzzleIndex! + 1, stars: st, links: this.tripLinks, bestChain: this.bestTripChain });
+      this.puzzleResult = { met, stars: st, coins: r.coins, bonus };
+      analytics.track('puzzle_end', { section: 'fishing', level: this.puzzleIndex! + 1, stars: st, links: this.tripLinks, bestChain: this.bestTripChain, bonus });
       this.game.commit();
       this.phase = 'summary';
       this.t = 0;
@@ -472,11 +537,27 @@ export class FishingScene implements Scene {
   private sniff(dt: number): void {
     this.barkT = Math.max(0, this.barkT - dt);
     if (this.barkT <= 0) this.barkAt = null;
-    if (!dogAboard(this.game.state) || this.barks >= 2 || this.barkT > 0 || this.phase !== 'aim' || this.t < 1.5) return;
+    if (!dogAboard(this.game.state) || this.barkT > 0 || this.phase !== 'aim' || this.t < 1.5) return;
+    // the fish your mission needs comes first
+    const want = this.mHelp?.species;
+    const mfish = want && this.missionBarks < MISSION_BARKS ? this.shadows.find((sh) => sh.state === 'swim' && sh.alpha > 0.8 && sh.species === want && !sh.barked && sh.x > 30 && sh.x < W - 30) : undefined;
+    if (mfish) {
+      mfish.barked = true;
+      this.barkAt = mfish;
+      this.barkT = 3.5;
+      this.barkText = `Gâu! ${SPECIES_BY_ID[want!].name}: mission fish!`;
+      this.missionBarks++;
+      sfx.bite();
+      vibrate([15, 40, 15]);
+      analytics.track('dog_mission_bark', { species: want!, sea: this.sea });
+      return;
+    }
+    if (this.barks >= 2) return;
     const rare = this.shadows.find((sh) => sh.state === 'swim' && sh.alpha > 0.8 && SPECIES_BY_ID[sh.species].rarity >= 3 && !sh.barked);
     if (!rare) return;
     rare.barked = true;
     this.barkAt = rare;
+    this.barkText = 'Gâu! Rare fish!';
     this.barkT = 3.5;
     this.barks++;
     sfx.bite();
@@ -484,11 +565,167 @@ export class FishingScene implements Scene {
     analytics.track('dog_bark', { species: rare.species, sea: this.sea });
   }
 
+  // ---------- Mực & Rùa on the mission ----------
+  private missionHelpers(dt: number): void {
+    const g = this.ruaGuide;
+    if (g) {
+      g.t += dt / 1.3;
+      if (g.sh.state !== 'swim') this.ruaGuide = null;
+      else if (g.t >= 1) {
+        const sh = g.sh;
+        sh.depth = riseDepth(sh.depth, this.reach);
+        sh.locked = false;
+        sh.guided = true;
+        sh.speed *= 0.6;
+        this.ruaGuide = null;
+        const name = SPECIES_BY_ID[sh.species].name;
+        this.game.toast(`Rùa guided a ${name} up to you!`, '#4f8a48', 'It swims slower and fights less. Cast at it!');
+        this.game.particles.burst(sh.x, sh.y, 20, ['#bfe9b0', '#ffffff'], { speed: 140, size: 4, up: true, g: 200, life: 0.8 });
+        sfx.plop();
+        analytics.track('rua_guide', { species: sh.species, sea: this.sea });
+      }
+    }
+    const h = this.mHelp;
+    if (this.puzzle || !h || this.phase !== 'aim' || this.t < 3) return;
+    const s = this.game.state;
+    const want = h.species;
+    const present = want ? this.shadows.find((sh) => sh.state === 'swim' && sh.species === want && sh.alpha > 0.5) : undefined;
+    // Mực sniffs out the mission fish once a trip if none has shown up
+    if (dogAboard(s) && want && !present && !this.dogSummoned && this.t > 10 && summonable(want, this.sea)) {
+      this.dogSummoned = true;
+      const sh = this.spawnShadow(false, want);
+      sh.barked = true;
+      this.barkAt = sh;
+      this.barkT = 3.5;
+      this.barkText = `Gâu! He smells a ${SPECIES_BY_ID[want].name}!`;
+      this.game.toast(`Mực sniffed out a ${SPECIES_BY_ID[want].name}!`, '#6b4a2a', 'Your mission fish is swimming in');
+      sfx.bite();
+      vibrate([15, 40, 15]);
+      analytics.track('dog_summon', { species: want, sea: this.sea });
+      return;
+    }
+    // Rùa guides one mission fish (or a crate) up to the line once a trip
+    if (ruaAboard(s) && !this.ruaUsed && !this.ruaGuide) {
+      let sh: Shadow | undefined;
+      if (want && present && (present.locked || this.t > 6)) sh = present;
+      else if (want && !present && summonable(want, this.sea) && this.t > (dogAboard(s) ? 16 : 9)) sh = this.spawnShadow(false, want);
+      else if (h.crate && this.t > 6) sh = this.spawnShadow(false, 'crate');
+      if (sh) {
+        this.ruaUsed = true;
+        this.ruaGuide = { sh, t: 0 };
+        this.game.float(W / 2 - 60, 660, 'Rùa dives!', '#bfe9b0', 18);
+      }
+    }
+  }
+
+  private drawRua(ctx: Ctx): void {
+    const g = this.ruaGuide;
+    if (!g) return;
+    const k = ease.inOut(clamp01(g.t));
+    const x0 = W / 2 - 60;
+    const y0 = 690;
+    const x = x0 + (g.sh.x - x0) * k;
+    const y = y0 + (g.sh.y + 10 - y0) * k + Math.sin(g.t * 20) * 3;
+    ctx.globalAlpha = 0.9;
+    text(ctx, '🐢', x, y, 26, '#fff', 'center', 900);
+    ctx.globalAlpha = 1;
+  }
+
+  /** Who is helping with the mission, under the goal. */
+  private drawHelpers(ctx: Ctx): void {
+    if (this.puzzle || this.phase !== 'aim') return;
+    const lines = helperLines(this.game.state, this.sea);
+    lines.forEach((l, i) => {
+      ctx.font = font(11, 800);
+      const w = Math.min(W - 150, ctx.measureText(l).width + 16);
+      ctx.fillStyle = 'rgba(43,33,24,0.62)';
+      rr(ctx, 12, 140 + i * 24, w, 20, 10);
+      ctx.fill();
+      text(ctx, l, 20, 150 + i * 24, 11, '#fff', 'left', 800);
+    });
+  }
+
+  // ---------- Puzzle helpers ----------
+  private puzzleGoalMet(): boolean {
+    return !!this.puzzle && fishingGoalMet(this.puzzle, { bestChain: this.bestTripChain, links: this.tripLinks, caught: this.tripCatches.map((f) => f.species) });
+  }
+
+  private jellyAt(x: number, y: number): Jelly | null {
+    return this.jellies.find((j) => Math.abs(j.x - x) < 34 && Math.abs(j.y - y) < 24) ?? null;
+  }
+
+  /** The puzzle as it stands now, in the turn-based model (core/fishpuzzle.ts). */
+  private currentRun(): PuzzleRun {
+    return {
+      fish: this.shadows.filter((sh) => sh.pi !== undefined && sh.state !== 'flee').map((sh) => ({ i: sh.pi!, species: sh.species, depth: sh.depth, hungry: !!sh.hungry })),
+      casts: this.castsLeft,
+      chain: this.chain,
+      bestChain: this.bestTripChain,
+      links: this.tripLinks,
+      breaks: this.tripBreaks,
+      caught: this.tripCatches.map((f) => f.species),
+    };
+  }
+
+  /** Hint: light up the next fish of a winning plan from here (or say there is none). */
+  showHint(): void {
+    if (!this.puzzle) return;
+    const path = solve(this.puzzle, this.currentRun());
+    analytics.track('puzzle_hint', { level: this.puzzleIndex! + 1, found: !!path });
+    if (!path || !path.length) {
+      this.hintFish = null;
+      this.hintNote = 'No way to win from here. Tap Give up, then Retry.';
+      this.hintFishT = 4;
+      return;
+    }
+    this.hintFish = this.shadows.find((sh) => sh.pi === path[0]) ?? null;
+    const sp = this.hintFish ? SPECIES_BY_ID[this.hintFish.species].name : '';
+    this.hintNote = this.hintFish?.hungry ? `Catch the hungry ${sp}` : `Catch the ${sp} next`;
+    this.hintFishT = 6;
+  }
+
+  /** The fish a cast to this depth would hook, and the fish that catch would wake (aim preview). */
+  previewAt(depth: number): { target: Shadow; wakes: Shadow | null; link: boolean } | null {
+    const h = this.hungryFish;
+    if (h && h.state === 'swim' && Math.abs(depth - h.depth) < STEAL_DEPTH) {
+      const others = this.shadows.filter((x) => x !== h && x.state === 'swim');
+      return { target: h, wakes: pickRiser(others, foodLevel(h.species), h.depth, topLevel(this.sea), (x) => x.pi ?? 0), link: true };
+    }
+    const y = depthToY(depth);
+    let best: Shadow | null = null;
+    let bestD = Infinity;
+    for (const sh of this.shadows) {
+      if (sh.state !== 'swim' || sh.locked) continue;
+      const d = Math.hypot((sh.x - W / 2) * 0.6, sh.y - y);
+      if (d < bestD) {
+        bestD = d;
+        best = sh;
+      }
+    }
+    if (!best || bestD > 95) return null;
+    const target = best;
+    const others = this.shadows.filter((x) => x !== target && x !== h && x.state === 'swim');
+    return { target, wakes: pickRiser(others, foodLevel(target.species), target.depth, topLevel(this.sea), (x) => x.pi ?? 0), link: false };
+  }
+
+  private updateJellies(dt: number): void {
+    for (const j of this.jellies) {
+      j.x += j.dir * j.speed * dt;
+      if (j.x > j.x0 + j.span) j.dir = -1;
+      if (j.x < j.x0 - j.span) j.dir = 1;
+      j.stingT = Math.max(0, j.stingT - dt);
+    }
+  }
+
   // ---------- Update ----------
   update(dt: number): void {
     this.t += dt;
+    if (this.brief) this.briefT += dt;
+    this.updateJellies(dt);
+    this.hintFishT = Math.max(0, this.hintFishT - dt);
     this.sniff(dt);
     this.dogSniff();
+    this.missionHelpers(dt);
     this.hintT += dt;
     this.earlyTapT = Math.max(0, this.earlyTapT - dt);
     for (const sh of this.shadows) this.updateShadow(sh, dt);
@@ -608,6 +845,7 @@ export class FishingScene implements Scene {
     } else if (sh.state === 'swim') {
       sh.x += sh.dir * sh.speed * dt;
       sh.y += Math.sin(sh.phase * 0.3) * 4 * dt;
+      if (sh.guided) sh.y += (depthToY(sh.depth) - sh.y) * Math.min(1, dt * 2); // Rùa leads it up
       if (sh.x > W + 70) sh.dir = -1;
       if (sh.x < -70) sh.dir = 1;
     } else if (sh.state === 'approach') {
@@ -650,6 +888,135 @@ export class FishingScene implements Scene {
     }
     if (this.phase === 'card' && this.card) this.drawCard(ctx);
     if (this.phase === 'summary') this.drawSummary(ctx);
+    if (this.brief) this.drawBrief(ctx);
+  }
+
+  private drawJellies(ctx: Ctx): void {
+    for (const j of this.jellies) {
+      const bob = Math.sin(this.t * 3 + j.x0) * 3;
+      const pulse = 1 + Math.sin(this.t * 4 + j.x0) * 0.08;
+      const y = j.y + bob;
+      const stung = j.stingT > 0;
+      // tentacles
+      ctx.strokeStyle = stung ? 'rgba(255,90,90,0.9)' : 'rgba(255,170,220,0.85)';
+      ctx.lineWidth = 2;
+      for (let k = -2; k <= 2; k++) {
+        ctx.beginPath();
+        ctx.moveTo(j.x + k * 7, y + 2);
+        ctx.quadraticCurveTo(j.x + k * 7 + Math.sin(this.t * 5 + k) * 6, y + 14, j.x + k * 6, y + 24);
+        ctx.stroke();
+      }
+      // bell
+      ctx.fillStyle = stung ? 'rgba(255,110,110,0.85)' : 'rgba(240,140,210,0.75)';
+      ctx.beginPath();
+      ctx.ellipse(j.x, y, 22 * pulse, 15, 0, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.beginPath();
+      ctx.ellipse(j.x - 7, y - 7, 5, 3, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /** Puzzle: the aim preview (which fish you'd hook, which fish that wakes) and the Hint highlight. */
+  private drawPuzzleGuides(ctx: Ctx): void {
+    if (!this.puzzle) return;
+    if (this.phase === 'charging') {
+      const pv = this.previewAt(castDistance(Math.min(this.power, BALANCE.overcast), this.reach).distance);
+      if (pv) {
+        ctx.strokeStyle = pv.link ? COLORS.gold : '#fff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(pv.target.x, pv.target.y, 36, 17, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        if (pv.wakes) {
+          ctx.strokeStyle = 'rgba(255,210,90,0.95)';
+          ctx.lineWidth = 3;
+          ctx.setLineDash([7, 7]);
+          ctx.lineDashOffset = -this.t * 30;
+          ctx.beginPath();
+          ctx.moveTo(pv.target.x, pv.target.y);
+          ctx.lineTo(pv.wakes.x, pv.wakes.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.lineDashOffset = 0;
+          const lx = Math.max(70, Math.min(W - 70, pv.wakes.x));
+          ctx.fillStyle = 'rgba(43,33,24,0.85)';
+          rr(ctx, lx - 62, pv.wakes.y - 46, 124, 20, 10);
+          ctx.fill();
+          text(ctx, `wakes ${SPECIES_BY_ID[pv.wakes.species].name}`, lx, pv.wakes.y - 36, 11, '#ffd75a', 'center', 900);
+        }
+      }
+    }
+    const hf = this.hintFish;
+    if (this.hintFishT > 0 && (this.phase === 'aim' || this.phase === 'charging')) {
+      if (hf && hf.state !== 'flee') {
+        const k = 1 + Math.sin(this.t * 8) * 0.15;
+        ctx.strokeStyle = '#7dff8a';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(hf.x, hf.y, 44 * k, 21 * k, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        outlinedText(ctx, '⬇', Math.max(30, Math.min(W - 30, hf.x)), hf.y - 40 - Math.abs(Math.sin(this.t * 6)) * 8, 24, '#7dff8a', COLORS.ink, 4);
+      }
+      outlinedText(ctx, this.hintNote, W / 2, 486, 16, '#7dff8a', COLORS.ink, 4);
+    }
+  }
+
+  /** The level card: goal, bonus, the rules (a new one highlighted) and the hint. */
+  private drawBrief(ctx: Ctx): void {
+    const p = this.puzzle!;
+    this.game.hitArea('brief_block', -W, -H, W * 3, H * 3, () => {});
+    ctx.fillStyle = 'rgba(10,30,40,0.62)';
+    ctx.fillRect(-W, -H, W * 3, H * 3);
+    const k = ease.outBack(clamp01(this.briefT / 0.35));
+    const rule = p.teaches ? NEW_RULE[p.teaches] : null;
+    const lines: { t: string; c: string; size: number; w: number }[] = [];
+    const push = (t: string, c: string, size: number, w = 700) => {
+      for (const l of wrapText(ctx, t, W - 92, size, w)) lines.push({ t: l, c, size, w });
+    };
+    if (rule) {
+      push(`NEW: ${rule.title}`, '#c0392b', 15, 900);
+      for (const l of rule.lines) push(l, COLORS.ink, 12.5);
+      lines.push({ t: '', c: '', size: 6, w: 700 });
+    }
+    push('Rules', 'rgba(43,33,24,0.6)', 11, 900);
+    for (const l of FISHING_RULES_SHORT) push(`• ${l}`, COLORS.ink, 12);
+    if (p.jellies?.length && p.teaches !== 'jelly') push('• Jellyfish sting a bait that lands on them: time your cast.', COLORS.ink, 12);
+    lines.push({ t: '', c: '', size: 6, w: 700 });
+    push(`💡 ${p.hint}`, '#2a7fb5', 12.5, 800);
+    const bodyH = lines.reduce((a, l) => a + l.size + 7, 0);
+    const boxH = 150 + bodyH + 70;
+    const y0 = Math.max(40, (H - boxH) / 2 - 20);
+    ctx.save();
+    ctx.translate(W / 2, y0 + boxH / 2);
+    ctx.scale(k, k);
+    ctx.translate(-W / 2, -(y0 + boxH / 2));
+    panel(ctx, 22, y0, W - 44, boxH, COLORS.paper, 22);
+    text(ctx, `Fishing puzzle ${this.puzzleIndex! + 1}`, W / 2, y0 + 22, 12, 'rgba(43,33,24,0.6)', 'center', 900);
+    outlinedText(ctx, p.title, W / 2, y0 + 50, 24, '#fff', COLORS.ink, 5);
+    ctx.fillStyle = '#fff';
+    rr(ctx, 40, y0 + 72, W - 80, 62, 12);
+    ctx.fill();
+    text(ctx, `🎯 ${fishingGoalText(p)} · ${p.casts} casts`, W / 2, y0 + 92, 14, COLORS.ink, 'center', 900);
+    if (p.bonus) text(ctx, `★★★ bonus: ${bonusText(p)}`, W / 2, y0 + 116, 12, '#b8860b', 'center', 900);
+    let y = y0 + 152;
+    for (const l of lines) {
+      if (l.t) text(ctx, l.t, 46, y, l.size, l.c, 'left', l.w);
+      y += l.size + 7;
+    }
+    ctx.restore();
+    if (this.briefT > 0.3) {
+      this.game.button(ctx, 'brief_rules', 40, y0 + boxH - 60, 110, 44, 'All rules', () => showHelp(this.game, { title: HOW_TO.fishing.title, lines: HOW_TO.fishing.lines, actions: [] }), { color: '#3a8fd9', dark: '#22609e', size: 14 });
+      this.game.button(ctx, 'brief_go', 160, y0 + boxH - 60, W - 200, 44, this.tripCatches.length || this.castsLeft < this.totalCasts ? 'Back to fishing' : 'Start!', () => {
+        this.brief = false;
+        analytics.track('puzzle_brief_close', { level: this.puzzleIndex! + 1 });
+      }, { color: COLORS.good, dark: '#2f7a3b', size: 17, pulse: true });
+    }
   }
 
   private drawPowerMeter(ctx: Ctx): void {
@@ -706,8 +1073,19 @@ export class FishingScene implements Scene {
     if (this.phase === 'aim') {
       this.game.button(ctx, 'leave', 10, 66, 92, 34, this.puzzle ? 'Give up' : 'Dock', () => this.endTrip(), { color: '#8a7a66', dark: '#5f5244', size: 15 });
       if (!this.puzzle) this.drawItemBar(ctx);
+      else if (!this.brief) {
+        this.game.button(ctx, 'pz_hint', 12, 776, 110, 48, '💡 Hint', () => this.showHint(), { color: '#2f9e5a', dark: '#1f6b3c', size: 16 });
+        this.game.button(ctx, 'pz_rules', 130, 776, 58, 48, '?', () => {
+          this.brief = true;
+          this.briefT = 0;
+        }, { color: '#3a8fd9', dark: '#22609e', size: 20 });
+      }
     }
+    this.drawJellies(ctx);
+    this.drawHelpers(ctx);
+    this.drawRua(ctx);
     this.drawShadowLabels(ctx);
+    this.drawPuzzleGuides(ctx);
     this.drawChainLadder(ctx);
     this.drawBark(ctx);
   }
@@ -716,12 +1094,14 @@ export class FishingScene implements Scene {
     const sh = this.barkAt;
     if (!sh || this.barkT <= 0 || sh.state === 'flee') return;
     const k = ease.outBack(clamp01((3.5 - this.barkT) / 0.3));
-    const x = Math.max(60, Math.min(W - 60, sh.x));
+    const x = Math.max(110, Math.min(W - 110, sh.x));
     ctx.save();
     ctx.translate(x, sh.y - 54);
     ctx.scale(k, k);
-    panel(ctx, -58, -16, 116, 32, '#fff8e8', 14);
-    text(ctx, 'Gâu! Rare fish!', 0, 1, 13, COLORS.ink, 'center', 900);
+    ctx.font = font(13, 900);
+    const bw = Math.max(116, ctx.measureText(this.barkText).width + 24);
+    panel(ctx, -bw / 2, -16, bw, 32, '#fff8e8', 14);
+    text(ctx, this.barkText, 0, 1, 13, COLORS.ink, 'center', 900);
     ctx.restore();
     ctx.strokeStyle = COLORS.gold;
     ctx.lineWidth = 2;
@@ -844,6 +1224,17 @@ export class FishingScene implements Scene {
           ctx.fill();
           text(ctx, 'HUNGRY!', hx, sh.y - 34, 12, '#fff', 'center', 900);
         }
+      } else if (sh.guided && planning) {
+        ctx.strokeStyle = '#7dd36b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(sh.x, sh.y, 40, 19, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        const gx = Math.max(60, Math.min(W - 60, sh.x));
+        ctx.fillStyle = '#4f8a48';
+        rr(ctx, gx - 48, sh.y - 44, 96, 20, 10);
+        ctx.fill();
+        text(ctx, '🐢 Rùa’s pick', gx, sh.y - 34, 11, '#fff', 'center', 900);
       } else if (lvl && planning && !sh.locked) {
         // food-chain level chip under every catchable fish, so the order can be planned
         ctx.fillStyle = FOOD_COLOR[lvl];
@@ -854,6 +1245,14 @@ export class FishingScene implements Scene {
         ctx.lineWidth = 2;
         ctx.stroke();
         text(ctx, String(lvl), sh.x, sh.y + 23, 10, '#fff', 'center', 900);
+        if (this.puzzle) text(ctx, SPECIES_BY_ID[sh.species].name, sh.x, sh.y + 40, 10.5, '#fff', 'center', 900);
+      } else if (lvl && planning && sh.locked && this.puzzle) {
+        ctx.fillStyle = 'rgba(43,33,24,0.55)';
+        ctx.beginPath();
+        ctx.arc(sh.x, sh.y + 22, 8, 0, Math.PI * 2);
+        ctx.fill();
+        text(ctx, String(lvl), sh.x, sh.y + 23, 10, '#fff', 'center', 900);
+        text(ctx, `${SPECIES_BY_ID[sh.species].name} (too deep)`, sh.x, sh.y + 40, 10, 'rgba(255,255,255,0.85)', 'center', 800);
       }
       if (sonar) {
         const sp = SPECIES_BY_ID[sh.species];
@@ -865,7 +1264,7 @@ export class FishingScene implements Scene {
         ctx.fill();
         text(ctx, sp.name, sx, sh.y - 25, 11, '#fff');
       }
-      if (sh.locked && (this.phase === 'aim' || this.phase === 'charging') && lockedShown < 2) {
+      if (sh.locked && !this.puzzle && (this.phase === 'aim' || this.phase === 'charging') && lockedShown < 2) {
         lockedShown++;
         const lx = Math.max(60, Math.min(W - 60, sh.x));
         ctx.fillStyle = 'rgba(43,33,24,0.75)';
@@ -944,7 +1343,7 @@ export class FishingScene implements Scene {
       outlinedText(ctx, 'HOLD to aim', W / 2, 420, 30 * pulse, '#fff', COLORS.ink, 6);
       const hungry = this.hungryFish;
       if (hungry) outlinedText(ctx, `cast at the HUNGRY ${SPECIES_BY_ID[hungry.species].name} to chain`, W / 2, 452, 16, COLORS.gold, COLORS.ink, 4);
-      else text(ctx, 'release to cast at a shadow', W / 2, 452, 16, '#fff');
+      else text(ctx, this.puzzle ? 'the arrow shows which fish a catch wakes' : 'release to cast at a shadow', W / 2, 452, 16, '#fff');
       this.drawHand(ctx, W / 2 + 40, 640, true);
     } else if (this.phase === 'charging') {
       outlinedText(ctx, 'Release!', W / 2, 420, 26, '#fff', COLORS.ink, 6);
@@ -1082,8 +1481,11 @@ export class FishingScene implements Scene {
       }
     }
     text(ctx, fishingGoalText(p), 0, -36, 15, COLORS.ink, 'center', 900);
-    text(ctx, r.met ? 'Fresh catches (★★) and perfect ones earn more stars.' : p.hint, 0, -12, 11.5, 'rgba(43,33,24,0.75)', 'center', 700);
-    if (r.coins) text(ctx, `+${r.coins} coins`, 0, 20, 18, '#b8860b', 'center', 900);
+    if (r.met) {
+      text(ctx, `★★ every catch fresh · ★★★ ${p.bonus ? bonusText(p) : ''}`, 0, -14, 11, 'rgba(43,33,24,0.75)', 'center', 700);
+      if (p.bonus) text(ctx, r.bonus ? '✓ Bonus done!' : '✗ Bonus missed: try a different order', 0, 4, 11.5, r.bonus ? COLORS.good : '#c0392b', 'center', 900);
+    } else text(ctx, `💡 ${p.hint}`.slice(0, 70), 0, -12, 11.5, 'rgba(43,33,24,0.75)', 'center', 700);
+    if (r.coins) text(ctx, `+${r.coins} coins`, 0, 26, 18, '#b8860b', 'center', 900);
     if (r.met) text(ctx, 'Fishers can train one level higher!', 0, 48, 12, '#7a5aa8', 'center', 900);
     ctx.restore();
     if (this.t > 0.4) {
@@ -1141,7 +1543,8 @@ export class FishingScene implements Scene {
   }
 }
 
-function wrapText(ctx: Ctx, s: string, maxW: number): string[] {
+function wrapText(ctx: Ctx, s: string, maxW: number, size?: number, weight = 700): string[] {
+  if (size) ctx.font = font(size, weight);
   const lines: string[] = [];
   let cur = '';
   for (const w of s.split(' ')) {

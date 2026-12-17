@@ -31,7 +31,7 @@ export interface Relic {
 }
 
 export const RELICS: Record<RelicId, Relic> = {
-  turtle: { id: 'turtle', name: 'Turtle Buddy', desc: 'An old sea turtle joins your boat: +1 cast every trip.', color: '#5fae52' },
+  turtle: { id: 'turtle', name: 'Turtle Buddy', desc: '+1 cast every trip, and Rùa guides mission fish up to your line.', color: '#5fae52' },
   compass: { id: 'compass', name: 'Ancient Compass', desc: 'Rare and better fish glow under the water.', color: '#c99b4a' },
   dragonjar: { id: 'dragonjar', name: 'Dragon Jar Glaze', desc: 'Jars age twice as fast on fishing trips.', color: '#2f8f6a' },
   kite: { id: 'kite', name: 'Storm Kite', desc: 'Fish rush to your bait: waits are half as long.', color: '#5a7ac9' },

@@ -30,6 +30,24 @@ import { sfx, vibrate } from '../render/audio';
 import { COLORS, H, W, clamp01, drawBottle, drawCoin, ease, font, outlinedText, panel, rr, star, text, type Ctx } from '../render/draw';
 import type { Game, Scene } from '../game';
 import { SortMenuOverlay } from './sort';
+import { HOW_TO } from '../core/puzzlehelp';
+import { showHelp } from './info';
+
+/** The section's how-to card. */
+export function showHowTo(game: Game, section: Section): void {
+  analytics.track('puzzle_howto', { section });
+  showHelp(game, { title: HOW_TO[section].title, lines: HOW_TO[section].lines, actions: [] });
+}
+
+/** Shows the how-to the first time a section is played. */
+function howToOnce(game: Game, section: Section): void {
+  const s = game.state;
+  const key = `puzzle_${section}`;
+  if (s.seenHowTo?.includes(key)) return;
+  s.seenHowTo = [...(s.seenHowTo ?? []), key];
+  game.commit();
+  showHowTo(game, section);
+}
 
 const SECTIONS: Section[] = ['fishing', 'salt', 'shop'];
 const SECTION_ROLES: Record<Section, Role[]> = { fishing: ['fisher'], salt: ['salter', 'brewer'], shop: ['seller'] };
@@ -119,13 +137,13 @@ export class PuzzleHubOverlay implements Scene {
     ctx.fillRect(12, y + 26, W - 24, 18);
     ctx.font = font(20, 900);
     outlinedText(ctx, info.title, 28 + ctx.measureText(info.title).width / 2, y + 22, 20, '#fff', COLORS.ink, 4);
-    text(ctx, info.local, W - 30, y + 23, 12, 'rgba(255,255,255,0.95)', 'right', 900);
+    this.game.button(ctx, `hub_howto_${sec}`, W - 112, y + 7, 92, 30, '? How to play', () => showHowTo(this.game, sec), { color: '#3a8fd9', dark: '#22609e', size: 11 });
     text(ctx, info.blurb, W / 2, y + 62, 12, COLORS.ink, 'center', 600);
     const cleared = s.puzzles[sec].filter((x) => x > 0).length;
     text(ctx, `Trains: ${info.trains} (up to Lv ${staffLevelCap(s, SECTION_ROLES[sec][0])})`, W / 2, y + 82, 12, '#7a5aa8', 'center', 900);
     // levels in rows of five, then a note for the rest of the 100-level track
     const n = levelCount(sec);
-    const perRow = 5;
+    const perRow = n > 10 ? 8 : 5;
     const gap = (W - 60) / perRow;
     const r = 17;
     for (let i = 0; i < n; i++) {
@@ -198,6 +216,7 @@ export class SaltPuzzleOverlay implements Scene {
   }
 
   update(dt: number): void {
+    if (this.t === 0) howToOnce(this.game, 'salt');
     this.t += dt;
     this.spin = this.spin.map((a) => a * Math.pow(0.0005, dt));
     if (this.result) this.result.t += dt;
@@ -237,6 +256,7 @@ export class SaltPuzzleOverlay implements Scene {
     text(ctx, `Taps ${this.taps} · ★★★ in ${this.par}`, W / 2, 104, 15, COLORS.ink, 'center', 900);
     this.game.button(ctx, 'sp_back', 12, 130, 100, 40, '‹ Back', () => this.game.pop(this), { color: '#8a7a66', dark: '#5f5244', size: 15 });
     this.game.button(ctx, 'sp_reset', W - 112, 130, 100, 40, 'Reset', () => this.reset(), { color: '#3a8fd9', dark: '#22609e', size: 15 });
+    this.game.button(ctx, 'sp_help', W / 2 - 24, 130, 48, 40, '?', () => showHowTo(this.game, 'salt'), { color: '#3a8fd9', dark: '#22609e', size: 18 });
     this.drawBoard(ctx);
     const w = watered(this.board);
     const pans = this.board.cells.filter((c) => c.kind === 'pan').length;
@@ -346,6 +366,7 @@ export class ShopPuzzleOverlay implements Scene {
   }
 
   update(dt: number): void {
+    if (this.t === 0) howToOnce(this.game, 'shop');
     this.t += dt;
     for (const [k, v] of this.shake) this.shake.set(k, Math.max(0, v - dt * 2.5));
     if (this.result) this.result.t += dt;
@@ -406,6 +427,7 @@ export class ShopPuzzleOverlay implements Scene {
     text(ctx, l.hint, W / 2, 66, 12.5, COLORS.ink, 'center', 700);
     this.game.button(ctx, 'sh_back', 12, 84, 92, 36, '‹ Back', () => this.game.pop(this), { color: '#8a7a66', dark: '#5f5244', size: 14 });
     this.game.button(ctx, 'sh_reset', W - 104, 84, 92, 36, 'Reset', () => this.reset(), { color: '#3a8fd9', dark: '#22609e', size: 14 });
+    this.game.button(ctx, 'sh_help', W - 152, 84, 44, 36, '?', () => showHowTo(this.game, 'shop'), { color: '#3a8fd9', dark: '#22609e', size: 17 });
     drawCoin(ctx, W / 2 - 40, 103, 9);
     text(ctx, `${this.total()}`, W / 2 - 26, 104, 17, COLORS.ink, 'left', 900);
     const n = l.customers.length;

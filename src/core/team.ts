@@ -99,3 +99,82 @@ export function hireSite(s: GameState, role: Role): number | null {
 }
 
 export { ROLE, STAFF_MAX_LEVEL };
+
+// ---------- The team roadmap: how the team grows, step by step ----------
+
+export interface TeamStep {
+  kind: 'road' | 'brand';
+  /** Road stage index (0-based) or brand level (1-based). */
+  index: number;
+  title: string;
+  plus: number;
+  done: boolean;
+  /** The next step of its kind: the one to work on now. */
+  next: boolean;
+  /** Progress in plain words (for the next steps). */
+  detail: string;
+}
+
+/** Every Road stage (+2 staff) and brand stage (+1), in the order a player usually reaches them. */
+export function teamRoadmap(s: GameState): TeamStep[] {
+  const stage = career(s).stage;
+  const brand = s.brand?.level ?? 0;
+  const out: TeamStep[] = [];
+  const road = (i: number) => {
+    const st = CAREER[i];
+    const done = stage > i;
+    const next = stage === i;
+    let detail = st.theme;
+    if (next) {
+      const left = st.goals.filter((g) => !career(s).done.includes(g.id) && g.progress(s)[0] < g.progress(s)[1]);
+      detail = left.length ? `${st.goals.length - left.length}/${st.goals.length} goals · next: ${left[0].text}` : 'All goals done: open the Road to claim it';
+    }
+    out.push({ kind: 'road', index: i, title: `Become “${st.title}”`, plus: 2, done, next, detail });
+  };
+  const brandStep = (lvl: number) => {
+    const b = BRAND_STAGES[lvl];
+    if (!b) return;
+    const done = brand >= lvl;
+    const next = brand + 1 === lvl;
+    const detail = next ? `${Math.min(s.brand.rep, b.rep)}/${b.rep} reputation · ${b.cost} coins` : `${b.rep} reputation · ${b.cost} coins`;
+    out.push({ kind: 'brand', index: lvl, title: `Brand: “${b.name}”`, plus: 1, done, next, detail });
+  };
+  for (let i = 0; i < CAREER.length; i++) {
+    road(i);
+    brandStep(i + 1);
+  }
+  return out;
+}
+
+/** The single most useful thing to do next to get (more) staff working, with where to do it. */
+export function nextHireStep(s: GameState): { text: string; go: 'team' | 'island' | 'road' | 'brand' | 'market'; role?: Role } {
+  const can = JOBS.find((r) => hireProblem(s, r) === null && !s.island.staff.some((x) => x.role === r));
+  if (can) return { text: `You can hire a ${ROLE[can].title} right now`, go: 'team', role: can };
+  const any = JOBS.find((r) => hireProblem(s, r) === null);
+  if (any) return { text: `You can hire another ${ROLE[any].title} right now`, go: 'team', role: any };
+  if (teamSize(s) >= teamCap(s)) {
+    const r = teamRoadmap(s).find((x) => x.next);
+    if (!r) return { text: 'Your team is as big as it gets', go: 'team' };
+    return { text: `Team full. Next room: ${r.title} (+${r.plus})`, go: r.kind === 'road' ? 'road' : 'brand' };
+  }
+  // room on the team: what blocks the first job you don't have yet?
+  const missing = JOBS.find((r) => !s.island.staff.some((x) => x.role === r)) ?? JOBS[0];
+  const p = hireProblem(s, missing) ?? '';
+  if (p.startsWith('Build a ')) return { text: `${p} to hire a ${ROLE[missing].title}`, go: 'island', role: missing };
+  if (p.startsWith('Every place')) return { text: `Upgrade your ${BUILDINGS_BY_ID[workplace(missing)].name}: +1 place`, go: 'island', role: missing };
+  if (p.startsWith('Needs')) return { text: `Earn ${hireCost(s, missing)} coins to hire a ${ROLE[missing].title}`, go: 'market', role: missing };
+  return { text: p || 'Open the island to build workplaces', go: 'island', role: missing };
+}
+
+/** The three things every hire needs, checked for one job. */
+export function hireChecklist(s: GameState, role: Role): { ok: boolean; text: string }[] {
+  const place = BUILDINGS_BY_ID[workplace(role)].name;
+  const has = s.island.buildings.some((b) => b.id === workplace(role));
+  const room = hireSite(s, role) !== null;
+  const cost = hireCost(s, role);
+  return [
+    { ok: teamSize(s) < teamCap(s), text: `Room on your team (${teamSize(s)}/${teamCap(s)})` },
+    { ok: has && room, text: has ? (room ? `A free place at your ${place}` : `A free place at your ${place}: upgrade it`) : `A ${place} on your island` },
+    { ok: s.coins >= cost, text: cost === 0 ? 'Free hire' : `${cost} coins (you have ${s.coins})` },
+  ];
+}

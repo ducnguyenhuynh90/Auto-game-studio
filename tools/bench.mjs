@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const slow = Number(process.argv[2] ?? 6);
 const quality = process.argv[3] ?? '';
-const b = await chromium.launch();
+const b = await chromium.launch({ args: ['--mute-audio'] });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 const p = await ctx.newPage();
 const cdp = await ctx.newCDPSession(p);

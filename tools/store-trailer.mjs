@@ -23,7 +23,7 @@ const frames = `${dir}/frames`;
 rmSync(frames, { recursive: true, force: true });
 mkdirSync(frames, { recursive: true });
 
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const ctx = await browser.newContext({ viewport: { width: 443, height: 960 }, deviceScaleFactor: fast ? 1 : 2 });
 const save = readFileSync('store/demo-save.json', 'utf8');
 await ctx.addInitScript((raw) => {

@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [q = '', out = 'playtest-output/shot.png', wait = '800'] = process.argv.slice(2);
-const b = await chromium.launch();
+const b = await chromium.launch({ args: ['--mute-audio'] });
 const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
 const errs = [];
 p.on('pageerror', (e) => errs.push(e.message));

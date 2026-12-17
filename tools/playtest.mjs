@@ -22,7 +22,7 @@ const base = args.url ?? 'http://localhost:4173/';
 const outDir = args.out ?? 'playtest-output';
 mkdirSync(outDir, { recursive: true });
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--mute-audio'] });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));

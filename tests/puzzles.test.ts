@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { SPECIES_BY_ID } from '../src/core/data';
 import { FISHING_LEVELS, SALT_LEVELS, SHOP_LEVELS, accepts, completeLevel, levelOpen, rotate, saltBoard, saltPar, saltSolved, shopBest, shopStars, turnCell } from '../src/core/puzzles';
 import { foodLevel } from '../src/core/chain';
+import { bonusPossible, catchFish, catchable, outcomes, solve, startRun } from '../src/core/fishpuzzle';
 import { newState } from '../src/core/state';
 
 describe('puzzles', () => {
   it('ships 10 levels per section', () => {
-    expect(FISHING_LEVELS.length).toBe(10);
+    expect(FISHING_LEVELS.length).toBe(15);
     expect(SALT_LEVELS.length).toBe(10);
     expect(SHOP_LEVELS.length).toBe(10);
   });
@@ -64,6 +65,35 @@ describe('puzzles', () => {
       if (l.goal.kind === 'chain') expect(l.casts).toBeGreaterThanOrEqual(l.goal.n);
       for (const f of l.fish) expect(SPECIES_BY_ID[f.species]).toBeDefined();
     }
+  });
+
+  it('every fishing level has a solution within its casts, and its bonus is possible', () => {
+    FISHING_LEVELS.forEach((l, i) => {
+      const sol = solve(l);
+      expect(sol, `level ${i + 1} ${l.title}`).not.toBeNull();
+      expect(sol!.length).toBeLessThanOrEqual(l.casts);
+      if (l.bonus) expect(bonusPossible(l), `bonus of level ${i + 1}`).toBe(true);
+    });
+  });
+
+  it('fishing levels need thinking: after the first two, most cast orders lose', () => {
+    FISHING_LEVELS.slice(2).forEach((l, i) => {
+      const o = outcomes(l);
+      expect(o.wins / o.total, `level ${i + 3} ${l.title}`).toBeLessThan(0.7);
+    });
+  });
+
+  it('the closest fish in depth is the one that wakes', () => {
+    const l = FISHING_LEVELS[2]; // Closest Calls: two anchovies wake two different fish
+    let r = startRun(l);
+    const deep = l.fish.findIndex((f) => f.species === 'anchovy' && f.depth > 0.5);
+    r = catchFish(l, r, deep);
+    expect(r.fish.find((f) => f.hungry)!.species).toBe('scad');
+    let r2 = startRun(l);
+    r2 = catchFish(l, r2, l.fish.findIndex((f) => f.species === 'anchovy' && f.depth < 0.3));
+    expect(r2.fish.find((f) => f.hungry)!.species).toBe('squid');
+    // a deep fish is out of reach until it is hungry
+    expect(catchable(l, startRun(l))).not.toContain(l.fish.findIndex((f) => f.species === 'snapper'));
   });
 
   it('levels open in order and pay once', () => {

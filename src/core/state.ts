@@ -72,6 +72,8 @@ export interface GameState {
   island: IslandState;
   /** Puzzle stars per section (src/core/puzzles.ts). */
   puzzles: PuzzleProgress;
+  /** Help cards the player has already seen once (puzzle how-tos, the team roadmap). */
+  seenHowTo?: string[];
   /** Market Sort stars per level (src/core/sort.ts). */
   sort: number[];
   /** Brand stage and reputation (src/core/brand.ts). */

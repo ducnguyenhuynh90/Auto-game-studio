@@ -4,7 +4,7 @@
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const prefix = process.argv[2] ?? 'playtest-output/island';
-const b = await chromium.launch();
+const b = await chromium.launch({ args: ['--mute-audio'] });
 const p = await b.newPage({ viewport: { width: 390, height: 844 } });
 const errs = [];
 p.on('pageerror', (e) => errs.push(e.message));
@@ -49,6 +49,18 @@ await p.screenshot({ path: `${prefix}_built.png` });
 // 2) Salt puzzle 1: open the hub, tap level 1 of Salt, turn every pipe to its solution
 await tap(315, 33);
 await tap(30 + ((390 - 60) / 6) * 0.5, 92 + 248 + 134);
+await p.waitForTimeout(300);
+// the first visit shows the section's How to play card: check it, then close it with "Got it"
+const closeHowTo = async (sec) => {
+  const top = await ev(() => window.__mam.game.top.name);
+  if (top !== 'info') fail(`${sec}: no How to play card on the first visit (top: ${top})`);
+  await ev(() => {
+    const g = window.__mam.game;
+    g.pop(g.top);
+  });
+  await p.waitForTimeout(300); // let the puzzle redraw its own buttons
+};
+await closeHowTo('salt');
 const turns = await ev(() => {
   const o = window.__mam.game.top;
   const out = [];
@@ -75,6 +87,7 @@ await tap(195, 554); // back to puzzles
 // 3) Shop puzzle 1: Bà Hai needs Fine (reef 24), Anh Long gets the classic
 await tap(30 + ((390 - 60) / 6) * 0.5, 92 + 2 * 248 + 134);
 await p.waitForTimeout(300);
+await closeHowTo('shop');
 const shop = await ev(() => {
   const o = window.__mam.game.top;
   const l = o.level;

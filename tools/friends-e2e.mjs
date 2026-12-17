@@ -28,7 +28,7 @@ const lan = { id: lanId, name: 'Lan', code: 'K7M2QX', best: 31.2 };
 const tu = { id: '6a1d5e2c-3333-4c3b-9f00-000000000003', name: 'Chú Tư', code: 'TU4P9R', best: 18.4 };
 const players = [lan, tu];
 const fail = [];
-const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const b = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, permissions: ['clipboard-read', 'clipboard-write'] });
 await ctx.route('https://demo-project.supabase.co/**', async (route) => {
   const req = route.request();

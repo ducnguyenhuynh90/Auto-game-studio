@@ -18,7 +18,7 @@ const RAW = 'store/screenshots/raw';
 // --only=reveal,sort re-captures just those (the others keep their last raw capture)
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(',');
 const want = (id) => !only || only.includes(id);
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
 /** Caption, sub-line and backdrop colour per frame, in listing order. */
 const SHOTS = [

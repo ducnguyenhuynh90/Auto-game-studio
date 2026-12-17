@@ -7,7 +7,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const levels = (process.argv[2] ?? '1,5,20,50').split(',').map(Number);
 const base = process.argv[3] ?? 'http://localhost:4173/';
 mkdirSync('playtest-output', { recursive: true });
-const b = await chromium.launch();
+const b = await chromium.launch({ args: ['--mute-audio'] });
 const fail = [];
 const out = [];
 for (const lv of levels) {

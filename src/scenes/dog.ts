@@ -54,10 +54,13 @@ export class DogOverlay implements Scene {
       this.game.button(ctx, 'dog_feed', 40, y0, W - 80, 52, s.bucket.length ? 'Give him a fish' : 'No fish in your bucket', () => this.feed(), { color: '#e67e22', dark: '#a85a14', size: 18, disabled: !s.bucket.length, pulse: d.fed < 3 && s.bucket.length > 0, whyNot: () => showHelp(this.game, { title: 'No fish to give', lines: ['Mực eats fish from your bucket (the least valuable one). Go fishing, then come back to feed him.'], actions: [{ label: 'Go fishing', action: 'fish' }] }) });
       const problem = dogHouseProblem(s);
       this.game.button(ctx, 'dog_house', 40, y0 + 60, W - 80, 52, `Build a dog house  ${DOG_HOUSE_COST}`, () => this.house(), { color: COLORS.good, dark: '#2f7a3b', size: 17, disabled: !!problem, coin: false, pulse: !problem, whyNot: () => showHelp(this.game, explain(s, problem ?? '')) });
-      if (problem && d.fed < 3) text(ctx, problem, W / 2, y0 + 126, 12, '#7a5aa8', 'center', 900);
+      text(ctx, problem && d.fed < 3 ? problem : 'With a home he rides your boat and helps with missions', W / 2, y0 + 126, 12, '#7a5aa8', 'center', 900);
     } else {
-      text(ctx, 'Mực rides your boat. He barks at rare fish!', W / 2, y0 + 10, 14, COLORS.good, 'center', 900);
-      text(ctx, `Fish caught together: ${d.catches}`, W / 2, y0 + 34, 13, COLORS.ink, 'center', 800);
+      text(ctx, 'Mực rides your boat and helps with missions:', W / 2, y0 + 6, 13.5, COLORS.good, 'center', 900);
+      text(ctx, '• barks at your mission fish and at rare fish', W / 2, y0 + 30, 12, COLORS.ink, 'center', 700);
+      text(ctx, '• sniffs one out when none is around', W / 2, y0 + 50, 12, COLORS.ink, 'center', 700);
+      text(ctx, '• dives for small mission fish himself', W / 2, y0 + 70, 12, COLORS.ink, 'center', 700);
+      text(ctx, `Fish caught together: ${d.catches}`, W / 2, y0 + 98, 12.5, 'rgba(43,33,24,0.7)', 'center', 800);
     }
     this.game.button(ctx, 'dog_pet', W / 2 - 70, y0 + 144, 140, 44, 'Pet him', () => {
       this.line = ['Gâu! (tail going like a propeller)', 'He leans on your leg. Heavy!', 'Mực licks your hand. It smells of fish.'][Math.floor(this.t * 7) % 3];

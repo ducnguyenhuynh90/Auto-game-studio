@@ -64,10 +64,12 @@ export const MAX_FETCH_PER_TRIP = 2;
 export const FIND_CHANCE = 0.4;
 
 /** Mực grabs a small, common fish of this sea and drops it in the bucket. */
-export function dogFetch(s: GameState, sea: SeaId, rng: Rng): CaughtFish | null {
+export function dogFetch(s: GameState, sea: SeaId, rng: Rng, prefer?: string | null): CaughtFish | null {
   const pool = SPECIES.filter((sp) => sp.rarity === 1 && sp.seas.includes(sea) && !sp.treasure && !sp.crate && sp.sauce > 0);
-  if (!pool.length) return null;
-  const sp = pool[Math.floor(rng() * pool.length)];
+  // a small fish your mission needs comes first (core/helpers.ts decides what he can carry)
+  const want = prefer ? SPECIES_BY_ID[prefer] : undefined;
+  if (!pool.length && !want) return null;
+  const sp = want ?? pool[Math.floor(rng() * pool.length)];
   const [lo, hi] = sp.size;
   const size = Math.round(lo + (hi - lo) * 0.5 * rng()); // a little one: he is a dog, not a net
   const res = addCatch(s, sp.id, size, 0.7, sea, rng);

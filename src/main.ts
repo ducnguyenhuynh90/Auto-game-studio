@@ -8,6 +8,7 @@ import { World } from './render3d/world';
 import { PuzzleHubOverlay, SaltPuzzleOverlay, ShopPuzzleOverlay } from './scenes/puzzles';
 import { SCENES } from './core/story';
 import { SortGameOverlay, SortMenuOverlay } from './scenes/sort';
+import { TeamOverlay, TeamRoadmapOverlay } from './scenes/team';
 import { build, buyPlot, canExpand, hire, terrain, type BuildingId } from './core/island';
 import { RevealOverlay } from './scenes/jar';
 import { addCatch, sealJar } from './core/state';
@@ -44,7 +45,7 @@ if (import.meta.env.DEV && params.has('scene')) {
   if (which && which in SEAS_BY_ID) game.goFishing(which as SeaId);
   if (which === 'fishing') game.goFishing('lagoon');
   if (which === 'map') game.goMap();
-  if (which === 'estate') {
+  if (which === 'estate' || which === 'team') {
     // a busy island business for visual QA of the main screen overview
     st.stats.sold = Math.max(1, st.stats.sold);
     st.coins = 50000;
@@ -64,6 +65,22 @@ if (import.meta.env.DEV && params.has('scene')) {
     game.goVillage();
   }
   if (which === 'fpuzzle') game.goFishingPuzzle(Number(params.get('level') ?? 1) - 1);
+  if (which === 'team') {
+    game.push(new TeamOverlay(game));
+    if (params.has('roadmap')) game.push(new TeamRoadmapOverlay(game));
+  }
+  if (which === 'helpers') {
+    // Mực and Rùa aboard, on the Sardine mission (visual QA of the mission helpers)
+    st.stats.sold = Math.max(1, st.stats.sold);
+    st.stats.trips = Math.max(2, st.stats.trips);
+    st.stats.catches = Math.max(5, st.stats.catches);
+    st.dog.house = true;
+    st.dog.met = true;
+    if (!st.relics.includes('turtle')) st.relics.push('turtle');
+    if (!st.missionsDone.includes('l_good')) st.missionsDone.push('l_good');
+    st.storySeen = SCENES.map((x) => x.id);
+    game.goFishing('lagoon');
+  }
   if (which === 'sort') {
     st.stats.trips = Math.max(1, st.stats.trips);
     st.storySeen = SCENES.map((x) => x.id);

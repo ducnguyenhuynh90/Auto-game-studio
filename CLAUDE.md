@@ -5,7 +5,7 @@ the biggest problem and the next action. Then read PRODUCT.md and SUCCESS.yaml.
 
 ## Commands
 - `npm run dev`: dev server at :5173. Query params: `?reset=1` wipes the save, `?seed=N`, `?speed=N`,
-  `?scene=fishing|reef|reveal|chain|island|estate|puzzles|salt|shop|fpuzzle|sort` (+`&level=N`) (dev-only jump for visual QA).
+  `?scene=fishing|reef|reveal|chain|island|estate|puzzles|salt|shop|fpuzzle|sort|team|helpers` (+`&level=N`, `team&roadmap=1`) (dev-only jump for visual QA).
 - `npm test`: unit tests for the game rules (`tests/`).
 - `npm run build`: typecheck + production build to `dist/`.
 - `node tools/playtest.mjs --trips 6 --skill 0.7 --shots`: bot plays the real game in headless
@@ -13,6 +13,8 @@ the biggest problem and the next action. Then read PRODUCT.md and SUCCESS.yaml.
 - `node tools/flow.mjs "<query>" <prefix> "wait:800;tap:x,y;down:x,y;up:x,y;shot:name"`: scripted screenshots.
 - Playwright is preinstalled globally; tools load it through `createRequire`. Do not `npm i playwright`.
 
+- Fishing puzzles: `npx vite-node tools/fpuzzle-check.ts` (each level's shortest solution, bonus, how many cast orders win);
+  `node tools/fpuzzle-qa.mjs` plays all of them in the real scene by following the Hint (dev server on :5173).
 - `npx vite-node tools/sim.ts <skill> <trips>`: fast progression/economy simulation (pacing, not fun).
 - `node tools/bench.mjs <cpuSlowdown> [low|medium|high]`: fps benchmark on a simulated weak phone.
 - Store pack (`store/listing.md`): `npx vite-node tools/store-save.ts`, then against the preview build
@@ -50,3 +52,5 @@ the biggest problem and the next action. Then read PRODUCT.md and SUCCESS.yaml.
 - Honest randomness: outcomes are decided before reveal animations; no fake odds or near-miss tricks.
 - No randomized paid rewards or real-money mechanics without founder/legal approval.
 - Keep STATE.json, EXPERIMENTS.md and LEARNINGS.md current at the end of each iteration.
+- Tests run silent: every Playwright tool launches Chromium with `--mute-audio` (except `store-audio.mjs`, which records the score).
+  On the iOS simulator / Android phone, mute the device or turn Sound + Music off in Settings before testing (founder request).

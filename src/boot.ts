@@ -12,6 +12,7 @@ import { RoadOverlay } from './scenes/career';
 import { BrandOverlay } from './scenes/brand';
 import { MissionsOverlay } from './scenes/missions';
 import { DogOverlay } from './scenes/dog';
+import { TeamRoadmapOverlay } from './scenes/team';
 import { World } from './render3d/world';
 import { FpsGovernor, detectQuality, loadAutoQuality, loadQualitySetting, saveAutoQuality, saveQualitySetting, type Quality, type QualitySetting } from './render3d/quality';
 import { characterPortrait, fishIcon, stagePreview } from './render3d/icons';
@@ -109,6 +110,7 @@ export function bootGame(opts: BootOptions): Booted {
     brand: (g: Game) => g.push(new BrandOverlay(g)),
     missions: (g: Game) => g.push(new MissionsOverlay(g)),
     dog: (g: Game) => g.push(new DogOverlay(g)),
+    team: (g: Game) => g.push(new TeamRoadmapOverlay(g)),
   });
   game.goMap = () => game.setScene(new MapScene(game));
   game.goIsland = (tile) => game.setScene(new IslandScene(game, tile));

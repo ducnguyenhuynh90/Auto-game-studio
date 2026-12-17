@@ -7,7 +7,7 @@ import { islandLevel } from './island';
 import { nextTeamGrowth } from './team';
 import type { GameState } from './state';
 
-export type HelpAction = 'market' | 'production' | 'island' | 'road' | 'puzzles' | 'fish' | 'map' | 'brand' | 'dog' | 'missions';
+export type HelpAction = 'market' | 'production' | 'island' | 'road' | 'puzzles' | 'fish' | 'map' | 'brand' | 'dog' | 'missions' | 'team';
 
 export interface Help {
   title: string;
@@ -129,8 +129,8 @@ export function explain(s: GameState, problem: string): Help {
         `Next: ${nextTeamGrowth(s)}.`,
       ],
       actions: [
+        { label: 'Team roadmap', action: 'team' },
         { label: 'Open the Road', action: 'road' },
-        { label: 'Brand', action: 'brand' },
       ],
     };
   if ((m = problem.match(/Build a (.*) first/)))
