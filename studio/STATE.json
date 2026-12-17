@@ -59,9 +59,9 @@
   "store_pack": "store/listing.md (copy + file list). Regenerate: npm run build; npx vite preview --port 4173 & ; npx vite-node tools/store-save.ts; node tools/store-shots.mjs; node tools/store-trailer.mjs && node tools/store-audio.mjs; node tools/store-copy-check.mjs",
   "android_test_apk": "https://github.com/ducnguyenhuynh90/Auto-game-studio/releases/download/android-latest/mam-village.apk (React Native app since D-033; same id + test key as before)",
   "play_store": {
-    "updated": "2026-11-03",
+    "updated": "2026-12-17",
     "app": "com.mamvillage.app (Play Console app 4974619810357148754)",
-    "status": "Production 1.0.0 (178 countries/regions) submitted for Google review 2026-11-03 (quick checks run first, review typically up to 7 days). Internal testing also live (mam-village-internal).",
+    "status": "SUSPENDED 2026-11-12 for 'Webviews and Affiliate Spam' (reviewer thought the app is a webview of a website). Version code 1 is the native React Native build with no WebView; the look-alike site is our own GitHub Pages. Appeal drafted in store/play-appeal.md; founder submits it in Play Console.",
     "done": [
       "AAB built and uploaded",
       "App content declarations (10) done",
@@ -69,7 +69,10 @@
       "Internal testers list mam-village-internal"
     ],
     "todo": [
-      "Wait for Google review result (Play Console email + Publishing overview)",
+      "FOUNDER: submit appeal (store/play-appeal.md) in Play Console → Policy status",
+      "Do NOT republish under a new package name while suspended (repeat violations risk the developer account)",
+      "After reinstatement: upload Build 3.14 as versionCode 2",
+      "Declare trader status (Play emails 2026-11-04)",
       "Install via internal test link on an Android phone and play",
       "vi-VN store listing + release notes",
       "Backup ~/.mam-keys/mamvillage-upload.jks",
